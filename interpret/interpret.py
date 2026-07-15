@@ -1,9 +1,13 @@
 """Claude API call: plain-language description -> DesignSpec -> template dispatch.
 
-Only the template path is wired up (clock/box/gear/bathymetry). A "custom"
-DesignSpec is returned as data for a human to review, not executed --
-composing raw primitives for open-ended requests is a later milestone, per
-the project plan ("guardrailed version working and trustworthy first").
+The default path is the four templates (clock/box/gear/bathymetry). A
+"custom" DesignSpec is returned as data for a human to review, not executed
+by default -- composing raw primitives for open-ended requests is opt-in via
+allow_custom=True (CLI: --allow-custom), which hands off to interpret/custom.py
+for a second, constrained-and-validated composition step. This two-tier
+default matches the project plan ("guardrailed version working and
+trustworthy first" -- template dispatch needs no opt-in; primitive
+composition does).
 """
 from __future__ import annotations
 
@@ -35,9 +39,11 @@ Available templates and their required `dimensions` keys (all values in inches):
   hinge_slit_gap, hinge_row_pitch (finer control over the hinge's flex/stiffness, default reasonable values
   if omitted). dimensions: {"length": <in>, "width": <in>, "height": <in>}.
   Other style_params: finger_width. layer_count does not apply -- leave it null.
-- "gear": a single-piece spur gear with a shaft hole.
-  dimensions: {"diameter": <in>}.
-  style_params may include: tooth_count, shaft_hole_d, spoke_count. layer_count does not apply -- leave it null.
+- "gear": a single-piece spur gear with true involute teeth (meshes correctly with another gear
+  of the same module -- diameter/tooth_count -- and pressure_angle_deg) and a shaft hole.
+  dimensions: {"diameter": <in>} (this is the pitch diameter; teeth extend about one module beyond it).
+  style_params may include: tooth_count, pressure_angle_deg (standard is 20, rarely needs changing),
+  shaft_hole_d, spoke_count. layer_count does not apply -- leave it null.
 - "bathymetry": a layered relief map of real elevation/depth data, stacked like the clock's discs --
   each layer is a solid panel for one depth or height band, so the glued stack forms a stepped
   "wedding cake" model of a lake bed or hill. dimensions: {"south": <deg>, "north": <deg>,
@@ -90,22 +96,37 @@ def _filtered_kwargs(spec_cls: type, style_params: dict[str, Any]) -> dict[str, 
     return {k: v for k, v in style_params.items() if k in valid}
 
 
-def dispatch(spec: DesignSpec, *, opentopo_api_key: str | None = None):
+def dispatch(
+    spec: DesignSpec,
+    *,
+    opentopo_api_key: str | None = None,
+    allow_custom: bool = False,
+    description: str = "",
+):
     """Build the design described by `spec`. Returns whatever the underlying
     template returns: a list[SVGDocument] for clock and bathymetry,
-    dict[str, SVGDocument] for box, or a single SVGDocument for gear. Raises
-    for "custom" -- there is no primitive-composition path yet, so a custom
-    spec is data for a human, not something this function executes.
+    dict[str, SVGDocument] for box, or a single SVGDocument for gear/custom.
 
     `opentopo_api_key` is only used for template="bathymetry" (falls back to
     the OPENTOPO_API_KEY env var) -- it never comes from the LLM-produced
     spec, since a design description is not where an API key should live.
+
+    template="custom" raises by default -- a human must design it by hand.
+    Pass allow_custom=True (and the original `description`, needed for
+    context alongside spec.notes) to instead let Claude compose primitives
+    directly via interpret/custom.py's constrained, validated path.
     """
     if spec.template == "custom":
-        raise ValueError(
-            "template='custom' has no automatic build path yet -- a human must "
-            f"design this by hand. Notes from the interpreter: {spec.notes!r}"
-        )
+        if not allow_custom:
+            raise ValueError(
+                "template='custom' has no automatic build path by default -- a human must design "
+                "this by hand, or pass allow_custom=True (CLI: --allow-custom) to let Claude compose "
+                f"primitives directly (still validated, not guaranteed correct). Notes: {spec.notes!r}"
+            )
+        from interpret import custom
+
+        design = custom.compose_custom(description, spec.notes)
+        return custom.build(design)
 
     if spec.template == "clock":
         kwargs = _filtered_kwargs(clock.ClockSpec, spec.style_params)
@@ -164,7 +185,8 @@ def interpret_and_build(
     description: str,
     client: "anthropic.Anthropic | None" = None,
     opentopo_api_key: str | None = None,
+    allow_custom: bool = False,
 ):
     """Convenience wrapper: description -> DesignSpec -> built template."""
     spec = interpret(description, client=client)
-    return dispatch(spec, opentopo_api_key=opentopo_api_key)
+    return dispatch(spec, opentopo_api_key=opentopo_api_key, allow_custom=allow_custom, description=description)

@@ -94,6 +94,36 @@ def test_main_custom_template_returns_nonzero_and_writes_nothing(tmp_path, monke
     assert not outdir.exists()
 
 
+def test_main_custom_template_with_allow_custom_builds_and_warns_in_readme(tmp_path, monkeypatch):
+    from templates import gear
+
+    spec = DesignSpec(
+        template="custom",
+        dimensions={},
+        material_thickness=0.25,
+        notes="a hexagonal honeycomb shelf",
+    )
+    monkeypatch.setattr(cli, "interpret", lambda description: spec)
+
+    captured = {}
+
+    def fake_dispatch(spec, opentopo_api_key=None, allow_custom=False, description=""):
+        captured["allow_custom"] = allow_custom
+        captured["description"] = description
+        return gear.build(gear.GearSpec(diameter=2.0, material_thickness=0.25))
+
+    monkeypatch.setattr(cli, "dispatch", fake_dispatch)
+
+    outdir = tmp_path / "out"
+    rc = cli.main(["a hexagonal honeycomb shelf", "--outdir", str(outdir), "--allow-custom"])
+
+    assert rc == 0
+    assert captured["allow_custom"] is True
+    assert captured["description"] == "a hexagonal honeycomb shelf"
+    readme = (outdir / "README.md").read_text(encoding="utf-8")
+    assert "AI-composed design" in readme
+
+
 def test_main_interpret_error_returns_nonzero(monkeypatch):
     def boom(description):
         raise RuntimeError("no API key")
@@ -111,7 +141,7 @@ def test_main_dispatch_error_returns_nonzero_and_writes_nothing(tmp_path, monkey
     )
     monkeypatch.setattr(cli, "interpret", lambda description: spec)
 
-    def boom(spec, opentopo_api_key=None):
+    def boom(spec, opentopo_api_key=None, allow_custom=False, description=""):
         raise ValueError("template='bathymetry' needs an OpenTopography API key")
 
     monkeypatch.setattr(cli, "dispatch", boom)
@@ -132,7 +162,7 @@ def test_main_passes_opentopo_api_key_from_environment(monkeypatch, tmp_path):
 
     captured = {}
 
-    def fake_dispatch(spec, opentopo_api_key=None):
+    def fake_dispatch(spec, opentopo_api_key=None, allow_custom=False, description=""):
         captured["key"] = opentopo_api_key
         return gear.build(gear.GearSpec(diameter=2.0, material_thickness=0.25))
 
@@ -193,7 +223,7 @@ def test_main_with_nest_flag_writes_nested_sheets(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "interpret", lambda description: spec)
     monkeypatch.setattr(
         cli, "dispatch",
-        lambda spec, opentopo_api_key=None: box.build(box.BoxSpec(length=6.0, width=4.0, height=3.0, material_thickness=0.125)),
+        lambda spec, opentopo_api_key=None, allow_custom=False, description="": box.build(box.BoxSpec(length=6.0, width=4.0, height=3.0, material_thickness=0.125)),
     )
 
     outdir = tmp_path / "out"
@@ -203,6 +233,44 @@ def test_main_with_nest_flag_writes_nested_sheets(tmp_path, monkeypatch):
     svgs = list(outdir.glob("nested_sheet*.svg"))
     assert svgs
     assert not (outdir / "bottom.svg").exists()  # replaced, not added alongside
+
+
+def test_main_with_nest_mode_shape_writes_nested_sheets(tmp_path, monkeypatch):
+    from templates import box
+
+    spec = DesignSpec(
+        template="box",
+        dimensions={"length": 6.0, "width": 4.0, "height": 3.0},
+        material_thickness=0.125,
+    )
+    monkeypatch.setattr(cli, "interpret", lambda description: spec)
+    monkeypatch.setattr(
+        cli, "dispatch",
+        lambda spec, opentopo_api_key=None, allow_custom=False, description="": box.build(box.BoxSpec(length=6.0, width=4.0, height=3.0, material_thickness=0.125)),
+    )
+
+    outdir = tmp_path / "out"
+    rc = cli.main(["a box", "--outdir", str(outdir), "--nest", "24x24", "--nest-mode", "shape"])
+
+    assert rc == 0
+    assert list(outdir.glob("nested_sheet*.svg"))
+
+
+def test_nest_result_shape_mode_uses_shape_aware_packer(monkeypatch):
+    from templates import box
+
+    result = box.build(box.BoxSpec(length=6.0, width=4.0, height=3.0, material_thickness=0.125))
+    called = {}
+
+    def fake_shape_aware(parts, sheet_w, sheet_h):
+        called["used"] = True
+        from lib import layout as layout_module
+
+        return layout_module.nest_parts(parts, sheet_w, sheet_h)  # delegate for a valid result
+
+    monkeypatch.setattr(cli.layout, "nest_parts_shape_aware", fake_shape_aware)
+    cli._nest_result(result, sheet_w=24.0, sheet_h=24.0, mode="shape")
+    assert called.get("used")
 
 
 def test_main_nest_error_returns_nonzero(tmp_path, monkeypatch):
@@ -216,7 +284,7 @@ def test_main_nest_error_returns_nonzero(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "interpret", lambda description: spec)
     monkeypatch.setattr(
         cli, "dispatch",
-        lambda spec, opentopo_api_key=None: box.build(box.BoxSpec(length=6.0, width=4.0, height=3.0, material_thickness=0.125)),
+        lambda spec, opentopo_api_key=None, allow_custom=False, description="": box.build(box.BoxSpec(length=6.0, width=4.0, height=3.0, material_thickness=0.125)),
     )
 
     outdir = tmp_path / "out"

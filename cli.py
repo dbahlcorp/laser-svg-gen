@@ -8,9 +8,12 @@ for the "bathymetry" template additionally need OPENTOPO_API_KEY set (free
 key at opentopography.org).
 
 Other modes:
-  --batch FILE     process one description per line from a text file
-  --nest WxH       re-nest the design's parts onto shared WxH sheets
-  --kerf-test      generate a kerf calibration pattern, no API call needed
+  --batch FILE      process one description per line from a text file
+  --nest WxH        re-nest the design's parts onto shared WxH sheets
+  --kerf-test       generate a kerf calibration pattern, no API call needed
+  --allow-custom    let Claude compose primitives directly (validated, but
+                     experimental) for requests that don't match a template,
+                     instead of just describing what a human should build
 """
 from __future__ import annotations
 
@@ -52,18 +55,22 @@ def _parse_sheet_size(text: str) -> tuple[float, float]:
     return float(match.group(1)), float(match.group(2))
 
 
-def _nest_result(result, sheet_w: float, sheet_h: float) -> dict[str, SVGDocument]:
+def _nest_result(result, sheet_w: float, sheet_h: float, mode: str = "shelf") -> dict[str, SVGDocument]:
     """Re-nest a built design's parts (pulled from each part's own cut_geometry,
     see lib.svg_io) onto shared sheet_w x sheet_h sheets, replacing the
     per-part auto-sized sheets that _docs_from_build_result would otherwise
-    produce.
+    produce. mode="shelf" is the fast bounding-box packer; mode="shape" is
+    the slower but tighter shape-aware packer (see lib.layout).
     """
     docs = _docs_from_build_result(result)
     unit = next(iter(docs.values())).unit if docs else "in"
     parts = [(name, doc.cut_geometry) for name, doc in docs.items() if not doc.cut_geometry.is_empty]
     if not parts:
         raise ValueError("nothing to nest -- the design produced no cut geometry")
-    nested = layout.nest_parts(parts, sheet_w, sheet_h)
+    if mode == "shape":
+        nested = layout.nest_parts_shape_aware(parts, sheet_w, sheet_h)
+    else:
+        nested = layout.nest_parts(parts, sheet_w, sheet_h)
     sheets = layout.build_nested_sheets(nested, sheet_w, sheet_h, unit=unit)
     return {f"nested_sheet{i + 1}": doc for i, doc in enumerate(sheets)}
 
@@ -104,6 +111,17 @@ def _build_readme(
         lines.append(f"- Style params: {spec.style_params}")
     if spec.notes:
         lines += ["", "## Notes from the interpreter", "", spec.notes]
+
+    if spec.template == "custom":
+        lines += [
+            "",
+            "## AI-composed design -- inspect before cutting",
+            "",
+            "This design was composed directly by Claude from raw primitives (circles, rings, "
+            "polygons, etc.), not built from a tested template like the others this generator "
+            "produces. It passed automated sanity checks (no negative sizes, nothing exceeds the "
+            "sheet bounds), but review the SVG yourself before sending it to a laser.",
+        ]
 
     thickness_note = materials.caveat_for(spec.material_thickness)
     if thickness_note:
@@ -190,22 +208,28 @@ def _run_one(description: str, args: argparse.Namespace, outdir: Path) -> int:
         print(f"Could not interpret the description: {exc}", file=sys.stderr)
         return 2
 
-    if spec.template == "custom":
+    if spec.template == "custom" and not args.allow_custom:
         print("This description doesn't match an existing template (clock/box/gear/bathymetry).")
         print(f"Interpreter notes: {spec.notes}")
-        print("No files were generated -- this needs a human to design by hand.")
+        print("No files were generated -- pass --allow-custom to let Claude compose primitives")
+        print("directly (validated, but experimental), or design this by hand.")
         return 1
 
     try:
-        result = dispatch(spec, opentopo_api_key=os.environ.get("OPENTOPO_API_KEY"))
-    except Exception as exc:  # missing API key, no data in the bounding box, etc.
+        result = dispatch(
+            spec,
+            opentopo_api_key=os.environ.get("OPENTOPO_API_KEY"),
+            allow_custom=args.allow_custom,
+            description=description,
+        )
+    except Exception as exc:  # missing API key, no data in the bounding box, failed validation, etc.
         print(f"Could not build the design: {exc}", file=sys.stderr)
         return 3
 
     if args.nest:
         try:
             sheet_w, sheet_h = _parse_sheet_size(args.nest)
-            result = _nest_result(result, sheet_w, sheet_h)
+            result = _nest_result(result, sheet_w, sheet_h, mode=args.nest_mode)
         except ValueError as exc:
             print(f"Could not nest the design: {exc}", file=sys.stderr)
             return 4
@@ -236,6 +260,14 @@ def main(argv: list[str] | None = None) -> int:
         help="re-nest the design's parts onto shared sheets of this size (design units, e.g. --nest 12x24), instead of one auto-sized sheet per part",
     )
     parser.add_argument(
+        "--nest-mode",
+        choices=("shelf", "shape"),
+        default="shelf",
+        help="only used with --nest: 'shelf' (default) is a fast bounding-box packer; "
+        "'shape' is a slower but tighter shape-aware packer that can nest a part into "
+        "another's concave negative space (e.g. a ring's own hole)",
+    )
+    parser.add_argument(
         "--material-cost-per-sqft",
         type=float,
         default=None,
@@ -251,6 +283,12 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=0.125,
         help="material thickness in inches, only used with --kerf-test",
+    )
+    parser.add_argument(
+        "--allow-custom",
+        action="store_true",
+        help="when a description doesn't match a template, let Claude compose primitives directly "
+        "(validated, but experimental) instead of just describing what a human should build",
     )
     args = parser.parse_args(argv)
 

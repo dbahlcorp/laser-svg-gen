@@ -83,3 +83,14 @@ def test_lake_ontario_relief_map_builds_end_to_end():
     assert len(docs) >= 2
     sizes = [doc.width * doc.height for doc in docs]
     assert sizes == sorted(sizes)  # deepest layer smallest -> shoreline largest
+
+
+def test_custom_composition_builds_a_valid_design_for_an_unmatched_request():
+    spec = interpret("a wall-mounted hexagonal honeycomb shelf unit, 1/4 inch plywood")
+    assert spec.template == "custom"
+    doc = dispatch(
+        spec,
+        allow_custom=True,
+        description="a wall-mounted hexagonal honeycomb shelf unit, 1/4 inch plywood",
+    )
+    assert "<path" in doc.to_svg_string()

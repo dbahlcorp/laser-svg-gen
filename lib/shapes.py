@@ -66,6 +66,35 @@ def rounded_rect(x: float, y: float, w: float, h: float, radius: float) -> Polyg
     return inset.buffer(radius, quad_segs=DEFAULT_QUAD_SEGS, join_style="round")
 
 
+def ellipse(cx: float, cy: float, rx: float, ry: float, rotation_deg: float = 0.0, quad_segs: int = DEFAULT_QUAD_SEGS) -> Polygon:
+    if rx <= 0 or ry <= 0:
+        raise ValueError("rx and ry must be positive")
+    from shapely.affinity import scale as _scale
+
+    poly = _scale(circle(0, 0, 1, quad_segs), xfact=rx, yfact=ry, origin=(0, 0))
+    if rotation_deg:
+        poly = _rotate(poly, rotation_deg, origin=(0, 0))
+    return _translate(poly, xoff=cx, yoff=cy)
+
+
+def stadium(cx: float, cy: float, length: float, width: float, rotation_deg: float = 0.0) -> Polygon:
+    """A rectangle with fully-rounded (semicircular) ends -- a slot shape,
+    common for elongated mounting holes. `length` is the total end-to-end
+    span (including the rounded caps); `width` is the diameter across the
+    straight section. Centered at (cx, cy), oriented along the local x-axis
+    before rotation. Just a rounded_rect with radius = width/2 under the
+    hood -- that radius makes the rounding a full semicircle.
+    """
+    if length <= 0 or width <= 0:
+        raise ValueError("length and width must be positive")
+    if width >= length:
+        raise ValueError("width must be smaller than length -- for width == length, use circle() instead")
+    poly = rounded_rect(-length / 2.0, -width / 2.0, length, width, radius=width / 2.0)
+    if rotation_deg:
+        poly = _rotate(poly, rotation_deg, origin=(0, 0))
+    return _translate(poly, xoff=cx, yoff=cy)
+
+
 def arc_points(cx: float, cy: float, r: float, start_deg: float, end_deg: float, segments: int = 64) -> list[tuple[float, float]]:
     if segments < 1:
         raise ValueError("segments must be >= 1")

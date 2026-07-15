@@ -22,6 +22,11 @@ template additionally needs `OPENTOPO_API_KEY` (free key at
 --nest WIDTHxHEIGHT          re-nest the design's parts onto shared sheets of
                               this size (e.g. --nest 12x24) instead of one
                               auto-sized sheet per part
+--nest-mode {shelf,shape}    nesting strategy for --nest: "shelf" (default) is
+                              fast bounding-box row packing; "shape" is a
+                              slower bottom-left-fill pack using real part
+                              geometry (tighter -- e.g. a small part can nest
+                              inside a ring's hole, which shelf packing can't)
 --material-cost-per-sqft N   estimate material cost from the sheet area
                               actually generated (combine with --nest for a
                               realistic "how many stock sheets" estimate)
@@ -29,22 +34,48 @@ template additionally needs `OPENTOPO_API_KEY` (free key at
                               file, independently, past individual failures
 --kerf-test                  generate a kerf calibration test pattern and
                               exit -- no description or API call needed
+--allow-custom               when a description doesn't match clock/box/gear/
+                              bathymetry, let Claude compose the design
+                              directly from raw primitives instead of just
+                              describing what a human should build (validated,
+                              but experimental -- see "Custom composition"
+                              below)
 ```
+
+### Custom composition
+
+Descriptions that don't fit any of the four templates normally come back as a
+no-op: exit code 1, an explanation of why, no files written. Pass
+`--allow-custom` to instead let Claude compose the design itself, from a fixed
+vocabulary of primitives (circle, ring, regular polygon, rounded rect,
+ellipse, stadium/slot) via a second, constrained structured-output call
+(`interpret/custom.py`). It never generates or executes code -- only a
+sequence of add/subtract primitive operations, which are validated (no
+negative sizes, nothing outside the sheet bounds, sane dimension/kerf ranges,
+op-count cap) before any geometry is built. Output from this path gets a
+"AI-composed design -- inspect before cutting" warning in its README; treat it
+as a draft to review, not a trusted template.
 
 ## Architecture
 
 Two layers, kept separate on purpose:
 
 - **`lib/`** — hand-written, tested primitives: geometry helpers, shape
-  builders (circle, ring, radial arrays), kerf offsetting, finger/box joints,
-  living hinges, Hershey-font text engraving, registration holes, real-world
-  elevation/bathymetry data fetching + contour extraction, shelf/grid sheet
-  nesting (`layout.py`), material-thickness presets/advisory notes
-  (`materials.py`), and the SVG document wrapper (red = cut, blue = engrave).
-  All the geometry math lives here, solved once.
+  builders (circle, ring, radial arrays, ellipse, stadium/slot), kerf
+  offsetting, finger/box joints, living hinges, Hershey-font text engraving,
+  registration holes, real-world elevation/bathymetry data fetching + contour
+  extraction, involute gear tooth geometry (`involute_gear.py` -- a real
+  mesh-capable profile, not decorative blocks), shelf/grid and shape-aware
+  bottom-left-fill sheet nesting (`layout.py`), material-thickness
+  presets/advisory notes (`materials.py`), and the SVG document wrapper
+  (red = cut, blue = engrave). All the geometry math lives here, solved once.
 - **`interpret/`** — a Claude API call that reads a plain-language
   description and picks a template + fills in its parameters. It composes
   primitives via the templates below; it never derives raw geometry itself.
+  A second, opt-in path (`interpret/custom.py`, see "Custom composition"
+  above) lets Claude compose primitives directly for requests outside the
+  four templates, still constrained to a fixed shape vocabulary and validated
+  before any geometry is built.
 
 Templates, built on `lib/` only:
 
@@ -54,8 +85,9 @@ Templates, built on `lib/` only:
 - **`templates/box.py`** — finger-jointed box (bottom + 4 walls, 8
   finger-jointed seams), open-top by default or with an optional hinged lid
   cut as one continuous piece with the back wall via a living-hinge band.
-- **`templates/gear.py`** — single-piece spur gear with a shaft hole and
-  optional spoke pockets.
+- **`templates/gear.py`** — single-piece spur gear with true involute teeth
+  (meshes correctly with another gear of the same module and pressure angle),
+  a shaft hole, and optional spoke pockets.
 - **`templates/bathymetry.py`** — layered relief map of real elevation/depth
   data for a bounding box (lake, bay, sea, or hill), stacked like the clock's
   discs into a stepped "wedding cake" model. Data comes from OpenTopography's
@@ -84,6 +116,9 @@ Live/network-dependent tests (`tests/test_interpret_live.py`,
 `ANTHROPIC_API_KEY` / `OPENTOPO_API_KEY` set to validate against the real
 APIs.
 
+A GitHub Actions workflow (`.github/workflows/tests.yml`) runs the offline
+test suite on every push/PR to `main`.
+
 ## Building the standalone executable
 
 ```
@@ -97,15 +132,11 @@ in the environment.
 
 ## Status
 
-Milestones 1–5 from the original build plan are done (primitive library,
-templates, template-dispatch interpretation, CLI), plus living hinges, text
-engraving, clock numeral styles, a hinged box lid, a bathymetric/topographic
-relief template, sheet nesting, a kerf calibration pattern, material-cost
-estimates, batch mode, and material-thickness advisory notes.
-
-Not yet built: the "custom" free-form composition path (Claude composing raw
-primitives for requests outside the templates above), which is explicitly a
-later-milestone/stretch item; true irregular (shape-aware) sheet nesting
-(current nesting is v1-scope bounding-box shelf packing, per the original
-plan); and involute gear teeth (the gear template's teeth are decorative
-rectangular blocks, not a profile that meshes with a real gear).
+All milestones from the original build plan are done, including the
+Milestone 4 stretch goal: primitive library, templates, template-dispatch
+interpretation, CLI, living hinges, text engraving, clock numeral styles, a
+hinged box lid, a bathymetric/topographic relief template, sheet nesting
+(both shelf and shape-aware bottom-left-fill), a kerf calibration pattern,
+material-cost estimates, batch mode, material-thickness advisory notes,
+true involute gear teeth, ellipse/stadium shape primitives, the opt-in
+"custom" free-form composition path (`--allow-custom`), and CI.

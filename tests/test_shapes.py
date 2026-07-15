@@ -113,3 +113,79 @@ def test_radial_array_count_and_validity():
 def test_radial_array_rejects_nonpositive_count():
     with pytest.raises(ValueError):
         shapes.radial_array(lambda a: shapes.circle(0, 0, 1), count=0)
+
+
+def test_ellipse_area_and_bounds():
+    e = shapes.ellipse(0, 0, rx=3, ry=1)
+    assert e.area == pytest.approx(math.pi * 3 * 1, rel=1e-3)
+    minx, miny, maxx, maxy = e.bounds
+    assert minx == pytest.approx(-3, abs=1e-2)
+    assert maxx == pytest.approx(3, abs=1e-2)
+    assert miny == pytest.approx(-1, abs=1e-2)
+    assert maxy == pytest.approx(1, abs=1e-2)
+
+
+def test_ellipse_rotation_swaps_extent_axes():
+    e = shapes.ellipse(0, 0, rx=3, ry=1, rotation_deg=90)
+    minx, miny, maxx, maxy = e.bounds
+    assert (maxx - minx) == pytest.approx(2, abs=1e-2)
+    assert (maxy - miny) == pytest.approx(6, abs=1e-2)
+
+
+def test_ellipse_centered_at_cx_cy():
+    e = shapes.ellipse(5, 7, rx=1, ry=2)
+    minx, miny, maxx, maxy = e.bounds
+    assert (minx + maxx) / 2 == pytest.approx(5, abs=1e-6)
+    assert (miny + maxy) / 2 == pytest.approx(7, abs=1e-6)
+
+
+def test_ellipse_rejects_nonpositive_radii():
+    with pytest.raises(ValueError):
+        shapes.ellipse(0, 0, rx=0, ry=1)
+    with pytest.raises(ValueError):
+        shapes.ellipse(0, 0, rx=1, ry=-1)
+
+
+def test_stadium_area_matches_rectangle_plus_circle():
+    length, width = 4.0, 1.0
+    s = shapes.stadium(0, 0, length, width)
+    # a stadium's area = the straight rectangle (length-width) x width, plus
+    # one full circle of radius width/2 (the two half-caps combined)
+    straight_area = (length - width) * width
+    caps_area = math.pi * (width / 2) ** 2
+    assert s.area == pytest.approx(straight_area + caps_area, rel=1e-3)
+
+
+def test_stadium_bounds_match_length_and_width():
+    s = shapes.stadium(0, 0, length=4.0, width=1.0)
+    minx, miny, maxx, maxy = s.bounds
+    assert (maxx - minx) == pytest.approx(4.0, abs=1e-2)
+    assert (maxy - miny) == pytest.approx(1.0, abs=1e-2)
+
+
+def test_stadium_rotation_swaps_extent_axes():
+    s = shapes.stadium(0, 0, length=4.0, width=1.0, rotation_deg=90)
+    minx, miny, maxx, maxy = s.bounds
+    assert (maxx - minx) == pytest.approx(1.0, abs=1e-2)
+    assert (maxy - miny) == pytest.approx(4.0, abs=1e-2)
+
+
+def test_stadium_centered_at_cx_cy():
+    s = shapes.stadium(3, -2, length=4.0, width=1.0)
+    minx, miny, maxx, maxy = s.bounds
+    assert (minx + maxx) / 2 == pytest.approx(3, abs=1e-2)
+    assert (miny + maxy) / 2 == pytest.approx(-2, abs=1e-2)
+
+
+def test_stadium_rejects_nonpositive_dims():
+    with pytest.raises(ValueError):
+        shapes.stadium(0, 0, length=0, width=1)
+    with pytest.raises(ValueError):
+        shapes.stadium(0, 0, length=4, width=0)
+
+
+def test_stadium_rejects_width_not_smaller_than_length():
+    with pytest.raises(ValueError):
+        shapes.stadium(0, 0, length=1, width=1)
+    with pytest.raises(ValueError):
+        shapes.stadium(0, 0, length=1, width=2)

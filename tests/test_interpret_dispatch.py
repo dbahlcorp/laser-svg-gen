@@ -149,6 +149,53 @@ def test_dispatch_custom_raises_with_notes():
         dispatch(spec)
 
 
+def test_dispatch_custom_with_allow_custom_composes_and_builds(monkeypatch):
+    from interpret import custom as custom_module
+
+    fake_design = custom_module.CustomDesign(
+        width=4.0,
+        height=4.0,
+        material_thickness=0.125,
+        cut_ops=[custom_module.CustomOp(shape="circle", cx=2.0, cy=2.0, r=1.5)],
+    )
+    captured = {}
+
+    def fake_compose(description, notes, client=None):
+        captured["description"] = description
+        captured["notes"] = notes
+        return fake_design
+
+    monkeypatch.setattr(custom_module, "compose_custom", fake_compose)
+
+    spec = DesignSpec(
+        template="custom",
+        dimensions={},
+        material_thickness=0.25,
+        notes="a small decorative disc",
+    )
+    doc = dispatch(spec, allow_custom=True, description="a small decorative disc please")
+
+    assert "<path" in doc.to_svg_string()
+    assert captured["description"] == "a small decorative disc please"
+    assert captured["notes"] == "a small decorative disc"
+
+
+def test_dispatch_custom_allow_custom_propagates_validation_errors(monkeypatch):
+    from interpret import custom as custom_module
+
+    invalid_design = custom_module.CustomDesign(
+        width=4.0,
+        height=4.0,
+        material_thickness=0.125,
+        cut_ops=[custom_module.CustomOp(shape="circle", cx=2.0, cy=2.0, r=-1.0)],  # negative radius
+    )
+    monkeypatch.setattr(custom_module, "compose_custom", lambda description, notes, client=None: invalid_design)
+
+    spec = DesignSpec(template="custom", dimensions={}, material_thickness=0.25, notes="whatever")
+    with pytest.raises(ValueError, match="negative"):
+        dispatch(spec, allow_custom=True, description="whatever")
+
+
 def test_design_spec_requires_material_thickness():
     with pytest.raises(Exception):
         DesignSpec(template="gear", dimensions={"diameter": 4.0})
