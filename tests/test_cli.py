@@ -101,6 +101,48 @@ def test_main_interpret_error_returns_nonzero(monkeypatch):
     assert rc == 2
 
 
+def test_main_dispatch_error_returns_nonzero_and_writes_nothing(tmp_path, monkeypatch):
+    spec = DesignSpec(
+        template="bathymetry",
+        dimensions={"south": 43.0, "north": 43.1, "west": -77.1, "east": -77.0},
+        material_thickness=0.125,
+    )
+    monkeypatch.setattr(cli, "interpret", lambda description: spec)
+
+    def boom(spec, opentopo_api_key=None):
+        raise ValueError("template='bathymetry' needs an OpenTopography API key")
+
+    monkeypatch.setattr(cli, "dispatch", boom)
+
+    outdir = tmp_path / "out"
+    rc = cli.main(["a relief map of some lake", "--outdir", str(outdir)])
+
+    assert rc == 3
+    assert not outdir.exists()
+
+
+def test_main_passes_opentopo_api_key_from_environment(monkeypatch, tmp_path):
+    from templates import gear
+
+    spec = DesignSpec(template="gear", dimensions={"diameter": 2.0}, material_thickness=0.25)
+    monkeypatch.setattr(cli, "interpret", lambda description: spec)
+    monkeypatch.setenv("OPENTOPO_API_KEY", "env-test-key")
+
+    captured = {}
+
+    def fake_dispatch(spec, opentopo_api_key=None):
+        captured["key"] = opentopo_api_key
+        return gear.build(gear.GearSpec(diameter=2.0, material_thickness=0.25))
+
+    monkeypatch.setattr(cli, "dispatch", fake_dispatch)
+
+    outdir = tmp_path / "out"
+    rc = cli.main(["a tiny gear", "--outdir", str(outdir)])
+
+    assert rc == 0
+    assert captured["key"] == "env-test-key"
+
+
 def test_main_default_outdir_uses_slug_and_timestamp(monkeypatch, tmp_path):
     spec = DesignSpec(
         template="gear",

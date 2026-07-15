@@ -100,6 +100,44 @@ def test_dispatch_ignores_unknown_style_params_keys():
     assert "<path" in doc.to_svg_string()
 
 
+def test_dispatch_bathymetry_requires_api_key(monkeypatch):
+    monkeypatch.delenv("OPENTOPO_API_KEY", raising=False)
+    spec = DesignSpec(
+        template="bathymetry",
+        dimensions={"south": 43.15, "north": 43.95, "west": -79.9, "east": -76.2},
+        material_thickness=0.125,
+    )
+    with pytest.raises(ValueError, match="OPENTOPO_API_KEY"):
+        dispatch(spec)
+
+
+def test_dispatch_bathymetry_uses_explicit_api_key_and_style_params(monkeypatch):
+    import numpy as np
+
+    from lib import bathymetry as bathy_lib
+
+    def fake_fetch(*args, **kwargs):
+        size = 20
+        y, x = np.mgrid[0:size, 0:size]
+        cx = cy = size / 2.0
+        r_norm = np.clip(np.hypot(x - cx, y - cy) / (size / 2.0), 0, 1)
+        return bathy_lib.Grid(
+            data=-100 * (1 - r_norm), ncols=size, nrows=size,
+            xllcorner=-77.0, yllcorner=43.0, cellsize=0.005, nodata=-32767,
+        )
+
+    monkeypatch.setattr(bathy_lib, "fetch_grid", fake_fetch)
+
+    spec = DesignSpec(
+        template="bathymetry",
+        dimensions={"south": 43.0, "north": 43.1, "west": -77.1, "east": -77.0},
+        material_thickness=0.125,
+        style_params={"num_layers": 3},
+    )
+    docs = dispatch(spec, opentopo_api_key="explicit-test-key")
+    assert len(docs) == 3
+
+
 def test_dispatch_custom_raises_with_notes():
     spec = DesignSpec(
         template="custom",

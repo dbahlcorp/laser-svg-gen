@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from interpret.interpret import interpret
+from interpret.interpret import dispatch, interpret
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("ANTHROPIC_API_KEY"),
@@ -54,3 +54,32 @@ def test_unmatched_request_falls_back_to_custom():
     spec = interpret("a wall-mounted hexagonal honeycomb shelf unit, 1/4 inch plywood")
     assert spec.template == "custom"
     assert spec.notes
+
+
+def test_lake_ontario_relief_map_dispatches_to_bathymetry_template():
+    spec = interpret("a layered relief map of Lake Ontario, 6 layers, 1/8 inch plywood")
+    assert spec.template == "bathymetry"
+    # loose bounds -- this is the LLM's own geographic recall, not a lookup
+    assert 42.0 <= spec.dimensions["south"] <= 44.5
+    assert 43.0 <= spec.dimensions["north"] <= 45.5
+    assert -81.0 <= spec.dimensions["west"] <= -77.0
+    assert -78.5 <= spec.dimensions["east"] <= -75.0
+
+
+def test_small_pond_relief_map_flags_resolution_caveat_in_notes():
+    spec = interpret("a layered relief map of a small farm pond behind my house, 1/8 inch plywood")
+    assert spec.template == "bathymetry"
+    assert spec.notes  # should flag the ~450m grid won't resolve a small pond
+
+
+@pytest.mark.skipif(
+    not os.environ.get("OPENTOPO_API_KEY"),
+    reason="requires a live OpenTopography API credential (OPENTOPO_API_KEY)",
+)
+def test_lake_ontario_relief_map_builds_end_to_end():
+    spec = interpret("a layered relief map of Lake Ontario, 6 layers, 1/8 inch plywood")
+    assert spec.template == "bathymetry"
+    docs = dispatch(spec)
+    assert len(docs) >= 2
+    sizes = [doc.width * doc.height for doc in docs]
+    assert sizes == sorted(sizes)  # deepest layer smallest -> shoreline largest

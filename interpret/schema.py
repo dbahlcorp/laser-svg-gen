@@ -1,7 +1,7 @@
 """The structured design spec Claude produces from a plain-language description.
 
 Kept deliberately narrow for the template-dispatch milestone: `template` is
-restricted to the three built templates plus "custom" (a human-review escape
+restricted to the four built templates plus "custom" (a human-review escape
 hatch -- see interpret.py's system prompt). Composing raw primitives for
 "custom" requests is a later milestone.
 """
@@ -11,7 +11,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-TemplateName = Literal["clock", "box", "gear", "custom"]
+TemplateName = Literal["clock", "box", "gear", "bathymetry", "custom"]
 
 
 class DesignSpec(BaseModel):

@@ -1,19 +1,20 @@
 """Claude API call: plain-language description -> DesignSpec -> template dispatch.
 
-Only the template path is wired up (clock/box/gear). A "custom" DesignSpec is
-returned as data for a human to review, not executed -- composing raw
-primitives for open-ended requests is a later milestone, per the project plan
-("guardrailed version working and trustworthy first").
+Only the template path is wired up (clock/box/gear/bathymetry). A "custom"
+DesignSpec is returned as data for a human to review, not executed --
+composing raw primitives for open-ended requests is a later milestone, per
+the project plan ("guardrailed version working and trustworthy first").
 """
 from __future__ import annotations
 
 import dataclasses
+import os
 from typing import Any
 
 import anthropic
 
 from interpret.schema import DesignSpec
-from templates import box, clock, gear
+from templates import bathymetry, box, clock, gear
 
 MODEL = "claude-opus-4-8"
 
@@ -37,8 +38,21 @@ Available templates and their required `dimensions` keys (all values in inches):
 - "gear": a single-piece spur gear with a shaft hole.
   dimensions: {"diameter": <in>}.
   style_params may include: tooth_count, shaft_hole_d, spoke_count. layer_count does not apply -- leave it null.
-- "custom": use only when the request clearly does not match clock/box/gear -- e.g. a shape none \
-of the three templates can produce. Do not invent geometry yourself. Instead, in `notes`, describe \
+- "bathymetry": a layered relief map of real elevation/depth data, stacked like the clock's discs --
+  each layer is a solid panel for one depth or height band, so the glued stack forms a stepped
+  "wedding cake" model of a lake bed or hill. dimensions: {"south": <deg>, "north": <deg>,
+  "west": <deg>, "east": <deg>} -- an approximate lat/lon bounding box for the named place, filled in
+  from your own geographic knowledge (west/east are negative for western longitudes). style_params may
+  include: mode ("underwater" [default -- lakes, bays, seas] or "land" [hills, mountains]), num_layers
+  (default 6), max_dimension (inches, the longest side of the output, default 11), demtype.
+  layer_count does not apply -- leave it null (use style_params.num_layers instead).
+  IMPORTANT caveat: the underlying data is a global ~450m-resolution grid. It has real depth/relief
+  detail for oceans, seas, and large lakes (the Great Lakes, for instance), but a small pond or lake
+  (anything much under a few km across) will show no real detail -- just flat surrounding land. If the
+  named place is small, still return template="bathymetry" with your best-guess bounding box, but say
+  so plainly in `notes` so the person knows the output may come out flat/wrong before they cut anything.
+- "custom": use only when the request clearly does not match clock/box/gear/bathymetry -- e.g. a shape \
+none of the four templates can produce. Do not invent geometry yourself. Instead, in `notes`, describe \
 which primitives (circle, ring, radial_array, polygon, finger/box joints, living-hinge slit bands, \
 Hershey-font text engraving) a human should compose; a human will review before that path is ever \
 executed.
@@ -76,12 +90,16 @@ def _filtered_kwargs(spec_cls: type, style_params: dict[str, Any]) -> dict[str, 
     return {k: v for k, v in style_params.items() if k in valid}
 
 
-def dispatch(spec: DesignSpec):
+def dispatch(spec: DesignSpec, *, opentopo_api_key: str | None = None):
     """Build the design described by `spec`. Returns whatever the underlying
-    template returns: a list[SVGDocument] for clock, dict[str, SVGDocument]
-    for box, or a single SVGDocument for gear. Raises for "custom" -- there is
-    no primitive-composition path yet, so a custom spec is data for a human,
-    not something this function executes.
+    template returns: a list[SVGDocument] for clock and bathymetry,
+    dict[str, SVGDocument] for box, or a single SVGDocument for gear. Raises
+    for "custom" -- there is no primitive-composition path yet, so a custom
+    spec is data for a human, not something this function executes.
+
+    `opentopo_api_key` is only used for template="bathymetry" (falls back to
+    the OPENTOPO_API_KEY env var) -- it never comes from the LLM-produced
+    spec, since a design description is not where an API key should live.
     """
     if spec.template == "custom":
         raise ValueError(
@@ -119,10 +137,34 @@ def dispatch(spec: DesignSpec):
         )
         return gear.build(gear_spec)
 
+    if spec.template == "bathymetry":
+        api_key = opentopo_api_key or os.environ.get("OPENTOPO_API_KEY")
+        if not api_key:
+            raise ValueError(
+                "template='bathymetry' needs an OpenTopography API key -- set the OPENTOPO_API_KEY "
+                "environment variable, or pass opentopo_api_key= directly. Get a free key at "
+                "opentopography.org."
+            )
+        kwargs = _filtered_kwargs(bathymetry.BathymetrySpec, spec.style_params)
+        bathy_spec = bathymetry.BathymetrySpec(
+            south=spec.dimensions["south"],
+            north=spec.dimensions["north"],
+            west=spec.dimensions["west"],
+            east=spec.dimensions["east"],
+            material_thickness=spec.material_thickness,
+            api_key=api_key,
+            **kwargs,
+        )
+        return bathymetry.build(bathy_spec)
+
     raise ValueError(f"unknown template: {spec.template!r}")
 
 
-def interpret_and_build(description: str, client: "anthropic.Anthropic | None" = None):
+def interpret_and_build(
+    description: str,
+    client: "anthropic.Anthropic | None" = None,
+    opentopo_api_key: str | None = None,
+):
     """Convenience wrapper: description -> DesignSpec -> built template."""
     spec = interpret(description, client=client)
-    return dispatch(spec)
+    return dispatch(spec, opentopo_api_key=opentopo_api_key)

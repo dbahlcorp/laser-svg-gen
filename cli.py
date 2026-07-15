@@ -4,10 +4,13 @@ Turns a plain-language laser-cut design description into ready-to-cut SVGs, a
 per-design README, and (best-effort, if a local SVG rasterizer is available)
 PNG previews. Requires ANTHROPIC_API_KEY to be set -- the description is
 interpreted by lib/../interpret/interpret.py, which calls the Claude API.
+Requests for the "bathymetry" template additionally need OPENTOPO_API_KEY set
+(free key at opentopography.org).
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from datetime import datetime
@@ -101,12 +104,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if spec.template == "custom":
-        print("This description doesn't match an existing template (clock/box/gear).")
+        print("This description doesn't match an existing template (clock/box/gear/bathymetry).")
         print(f"Interpreter notes: {spec.notes}")
         print("No files were generated -- this needs a human to design by hand.")
         return 1
 
-    result = dispatch(spec)
+    try:
+        result = dispatch(spec, opentopo_api_key=os.environ.get("OPENTOPO_API_KEY"))
+    except Exception as exc:  # missing API key, no data in the bounding box, etc.
+        print(f"Could not build the design: {exc}", file=sys.stderr)
+        return 3
 
     outdir = (
         Path(args.outdir)
