@@ -8,8 +8,27 @@ they stack in registration.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
-from lib import geometry, kerf, registration, shapes, svg_io
+from lib import geometry, kerf, registration, shapes, svg_io, text_engrave
+
+NumeralStyle = Literal["ticks", "arabic", "roman"]
+
+_ROMAN_TABLE = [
+    (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+    (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+    (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+]
+
+
+def _to_roman(n: int) -> str:
+    if n <= 0:
+        raise ValueError("roman numerals only support positive integers")
+    parts = []
+    for value, symbol in _ROMAN_TABLE:
+        count, n = divmod(n, value)
+        parts.append(symbol * count)
+    return "".join(parts)
 
 
 @dataclass
@@ -24,6 +43,7 @@ class ClockSpec:
     standoff_count: int = 3
     tooth_count: int = 36
     num_hour_marks: int = 12
+    numeral_style: NumeralStyle = "ticks"  # "ticks": plain lines; "arabic": 1,2,3...; "roman": I,II,III...
 
 
 def build(spec: ClockSpec) -> list[svg_io.SVGDocument]:
@@ -79,10 +99,21 @@ def build(spec: ClockSpec) -> list[svg_io.SVGDocument]:
             doc.add_engrave(mark)
 
         if is_face:
-            for angle in geometry.evenly_spaced_angles(spec.num_hour_marks, start_deg=270):
-                x1, y1 = geometry.polar_to_xy(r_outer * 0.85, angle, cx, cy)
-                x2, y2 = geometry.polar_to_xy(r_outer * 0.95, angle, cx, cy)
-                doc.add_engrave_stroke([(x1, y1), (x2, y2)])
+            angles = geometry.evenly_spaced_angles(spec.num_hour_marks, start_deg=270)
+            if spec.numeral_style == "ticks":
+                for angle in angles:
+                    x1, y1 = geometry.polar_to_xy(r_outer * 0.85, angle, cx, cy)
+                    x2, y2 = geometry.polar_to_xy(r_outer * 0.95, angle, cx, cy)
+                    doc.add_engrave_stroke([(x1, y1), (x2, y2)])
+            else:
+                numeral_height = r_outer * 0.12
+                for hour, angle in enumerate(angles, start=1):
+                    label = _to_roman(hour) if spec.numeral_style == "roman" else str(hour)
+                    nx, ny = geometry.polar_to_xy(r_outer * 0.90, angle, cx, cy)
+                    for stroke in text_engrave.text_strokes(
+                        label, nx, ny, numeral_height, halign="center", valign="center"
+                    ):
+                        doc.add_engrave_stroke(stroke)
 
         docs.append(doc)
 

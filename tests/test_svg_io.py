@@ -68,6 +68,21 @@ def test_add_engrave_stroke_renders_polyline():
     assert "M 0.000000,0.000000" in s
 
 
+def test_add_cut_stroke_requires_at_least_two_points():
+    doc = svg_io.SVGDocument(5, 5)
+    with pytest.raises(ValueError):
+        doc.add_cut_stroke([(0, 0)])
+
+
+def test_add_cut_stroke_renders_polyline_in_cut_color():
+    doc = svg_io.SVGDocument(5, 5)
+    doc.add_cut_stroke([(0, 0), (1, 1)])
+    s = doc.to_svg_string()
+    assert svg_io.CUT_COLOR in s
+    assert svg_io.ENGRAVE_COLOR not in s
+    assert "M 0.000000,0.000000" in s
+
+
 def test_save_layers_writes_expected_filenames(tmp_path):
     docs = [svg_io.SVGDocument(5, 5) for _ in range(3)]
     for d in docs:

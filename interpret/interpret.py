@@ -22,18 +22,26 @@ for a laser-cutting design generator.
 
 Available templates and their required `dimensions` keys (all values in inches):
 - "clock": a multi-layer gear clock. dimensions: {"diameter": <in>}.
-  style_params may include: tooth_count, num_hour_marks, center_hole_d, standoff_hole_d, standoff_count.
+  style_params may include: tooth_count, num_hour_marks, center_hole_d, standoff_hole_d, standoff_count,
+  numeral_style (one of "ticks" [plain line marks, the default], "arabic" [1, 2, 3...], "roman" [I, II, III...] --
+  set this whenever the user asks for numbers, digits, or numerals on the face).
   layer_count applies here (default 5 if the user doesn't say).
-- "box": an open-top finger-jointed box (bottom + 4 walls, no lid).
-  dimensions: {"length": <in>, "width": <in>, "height": <in>}.
-  style_params may include: finger_width. layer_count does not apply -- leave it null.
+- "box": a finger-jointed box (bottom + 4 walls). Open-top by default. If the user asks for a lid, a
+  hinged lid, or something that folds/closes shut, set style_params.lid = true -- this cuts the lid as
+  one continuous piece with the back wall, joined by a living-hinge (flexible slit) band, not a separate
+  glued-on lid. Related style_params (only set these if the user gives a reason to change them from their
+  defaults): hinge_band (inches, height of the flexible strip -- default 0.4), hinge_slit_length,
+  hinge_slit_gap, hinge_row_pitch (finer control over the hinge's flex/stiffness, default reasonable values
+  if omitted). dimensions: {"length": <in>, "width": <in>, "height": <in>}.
+  Other style_params: finger_width. layer_count does not apply -- leave it null.
 - "gear": a single-piece spur gear with a shaft hole.
   dimensions: {"diameter": <in>}.
   style_params may include: tooth_count, shaft_hole_d, spoke_count. layer_count does not apply -- leave it null.
 - "custom": use only when the request clearly does not match clock/box/gear -- e.g. a shape none \
 of the three templates can produce. Do not invent geometry yourself. Instead, in `notes`, describe \
-which primitives (circle, ring, radial_array, polygon, finger/box joints) a human should compose; a \
-human will review before that path is ever executed.
+which primitives (circle, ring, radial_array, polygon, finger/box joints, living-hinge slit bands, \
+Hershey-font text engraving) a human should compose; a human will review before that path is ever \
+executed.
 
 Rules:
 - Use exactly the dimension key names listed above -- the dispatcher matches on them literally.

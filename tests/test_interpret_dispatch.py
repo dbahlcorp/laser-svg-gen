@@ -51,6 +51,32 @@ def test_dispatch_box_builds_five_panels():
     assert set(docs.keys()) == {"bottom", "front", "back", "left", "right"}
 
 
+def test_dispatch_box_lid_style_param_produces_hinged_back_panel():
+    plain = dispatch(DesignSpec(
+        template="box",
+        dimensions={"length": 6.0, "width": 4.0, "height": 3.0},
+        material_thickness=0.125,
+    ))
+    hinged = dispatch(DesignSpec(
+        template="box",
+        dimensions={"length": 6.0, "width": 4.0, "height": 3.0},
+        material_thickness=0.125,
+        style_params={"lid": True},
+    ))
+    assert hinged["back"].height > plain["back"].height
+
+
+def test_dispatch_clock_numeral_style_param_engraves_numerals():
+    spec = DesignSpec(
+        template="clock",
+        dimensions={"diameter": 8.0},
+        material_thickness=0.25,
+        style_params={"numeral_style": "roman"},
+    )
+    docs = dispatch(spec)
+    assert "<path" in docs[-1].to_svg_string()
+
+
 def test_dispatch_gear_builds_single_doc():
     spec = DesignSpec(
         template="gear",

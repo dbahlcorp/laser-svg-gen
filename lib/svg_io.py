@@ -68,11 +68,22 @@ class SVGDocument:
         """A single open polyline stroke (e.g. one Hershey-font glyph stroke) -- not
         a closed polygon, so it bypasses geometry_to_path_d.
         """
+        self._add_stroke(points, ENGRAVE_COLOR, stroke_width)
+
+    def add_cut_stroke(self, points: list[tuple[float, float]], stroke_width: float = HAIRLINE_WIDTH) -> None:
+        """A single open polyline cut line (e.g. one living-hinge slit) -- unlike
+        add_cut, this is not a closed polygon representing material to remove;
+        it's a line the laser cuts straight through, so kerf compensation
+        (lib.kerf) doesn't apply the way it does to an outline or a hole.
+        """
+        self._add_stroke(points, CUT_COLOR, stroke_width)
+
+    def _add_stroke(self, points: list[tuple[float, float]], color: str, stroke_width: float) -> None:
         if len(points) < 2:
             raise ValueError("a stroke needs at least 2 points")
         d = "M " + " L ".join(f"{x:.6f},{y:.6f}" for x, y in points)
         self._elements.append(
-            f'<path d="{d}" fill="none" stroke="{ENGRAVE_COLOR}" stroke-width="{stroke_width}" />'
+            f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{stroke_width}" />'
         )
 
     def _add_path(self, geom: BaseGeometry, color: str, stroke_width: float) -> None:

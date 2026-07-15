@@ -50,3 +50,32 @@ def test_sheet_bounds_contain_the_whole_disc():
     for doc in docs:
         assert doc.width >= spec.diameter
         assert doc.height >= spec.diameter
+
+
+def test_to_roman_known_values():
+    assert clock._to_roman(1) == "I"
+    assert clock._to_roman(4) == "IV"
+    assert clock._to_roman(9) == "IX"
+    assert clock._to_roman(12) == "XII"
+    assert clock._to_roman(40) == "XL"
+
+
+def test_to_roman_rejects_nonpositive():
+    with pytest.raises(ValueError):
+        clock._to_roman(0)
+
+
+def test_arabic_numeral_style_engraves_more_paths_than_ticks():
+    ticks_face = clock.build(make_spec(numeral_style="ticks"))[-1]
+    arabic_face = clock.build(make_spec(numeral_style="arabic"))[-1]
+    ticks_paths = ticks_face.to_svg_string().count("<path")
+    arabic_paths = arabic_face.to_svg_string().count("<path")
+    # multi-stroke digits (e.g. "10", "11", "12") produce more stroke paths
+    # than a single straight tick line per hour
+    assert arabic_paths > ticks_paths
+
+
+def test_roman_numeral_style_builds_without_error():
+    docs = clock.build(make_spec(numeral_style="roman"))
+    face = docs[-1]
+    assert "<path" in face.to_svg_string()

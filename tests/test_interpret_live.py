@@ -32,6 +32,18 @@ def test_box_description_dispatches_to_box_template():
     assert spec.dimensions["height"] == pytest.approx(3.0, abs=0.5)
 
 
+def test_jewelry_box_with_hinged_lid_sets_lid_style_param():
+    spec = interpret("a jewelry box with a hinged lid, 6x4x3 inches, 1/8 inch plywood")
+    assert spec.template == "box"
+    assert spec.style_params.get("lid") is True
+
+
+def test_clock_with_roman_numerals_sets_numeral_style():
+    spec = interpret("11 inch gear clock with roman numerals, 5 layers, 1/4 inch acrylic")
+    assert spec.template == "clock"
+    assert spec.style_params.get("numeral_style") == "roman"
+
+
 def test_gear_description_dispatches_to_gear_template():
     spec = interpret("a 4 inch diameter gear with 16 teeth, 1/4 inch acrylic")
     assert spec.template == "gear"

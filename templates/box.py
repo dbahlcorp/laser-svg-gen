@@ -7,7 +7,10 @@ docstring for why one buffer handles both).
 
 Layout: length (L) runs along global x, width (W) along global y, height (H)
 along global z (vertical). The four walls sit on the four sides of the L x W
-footprint; the top is open (no lid in this template).
+footprint; the top is open, unless `BoxSpec.lid` is set, in which case a lid
+flap is cut as a single continuous piece with the back wall, joined to it by
+a living-hinge band (lib.living_hinge) instead of a separate glued-on piece --
+see _build_back_lid_panel.
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ from typing import Optional
 from shapely.affinity import translate
 from shapely.geometry import Polygon
 
-from lib import joints, kerf, svg_io
+from lib import joints, kerf, living_hinge, svg_io
 
 
 @dataclass
@@ -29,6 +32,11 @@ class BoxSpec:
     kerf: float = 0.006
     unit: str = "in"
     finger_width: Optional[float] = None  # defaults to material_thickness
+    lid: bool = False  # fold-down lid, hinged to the back wall as one piece
+    hinge_band: float = 0.4  # height of the living-hinge strip between wall and lid
+    hinge_slit_length: Optional[float] = None  # defaults to hinge_band * 0.6
+    hinge_slit_gap: float = 0.05
+    hinge_row_pitch: float = 0.1
 
 
 @dataclass(frozen=True)
@@ -69,6 +77,73 @@ def _build_panel(w: float, h: float, edges: dict, thickness: float, finger_width
     return poly
 
 
+def _build_back_lid_panel(
+    length: float,
+    height: float,
+    hinge_band: float,
+    lid_depth: float,
+    thickness: float,
+    finger_width: float,
+    hinge_slit_length: float,
+    hinge_slit_gap: float,
+    hinge_row_pitch: float,
+) -> tuple[Polygon, list[tuple[tuple[float, float], tuple[float, float]]]]:
+    """The back wall (length x height), a living-hinge band, and a lid flap
+    (length x lid_depth) stacked into one continuous panel, length wide by
+    (height + hinge_band + lid_depth) tall. The lid folds down to cover the
+    L x W opening, so lid_depth is the box's own width.
+
+    Traversal is the same CCW bottom -> right -> top -> left order as
+    _build_panel, just with the right and left edges each split into two
+    consecutive sub-segments: finger-jointed for the wall portion (identical
+    to the plain back panel, so it still mates with the bottom/left/right
+    panels unchanged), then a plain free edge for the lid portion above it
+    (the lid isn't structurally joined to anything -- it just folds down).
+
+    Returns the panel polygon (nominal, pre-kerf) and the hinge band's slit
+    segments in the same panel-local coordinates, so the caller can apply the
+    identical kerf/translate transform to both.
+    """
+    total_h = height + hinge_band + lid_depth
+
+    bottom_pts = joints.finger_edge_points(
+        (0.0, 0.0), (length, 0.0), thickness=thickness, finger_width=finger_width,
+        start_with_tab=False, tabs_outward=False,
+    )
+    right_wall_pts = joints.finger_edge_points(
+        (length, 0.0), (length, height), thickness=thickness, finger_width=finger_width,
+        start_with_tab=False, tabs_outward=False,
+    )
+    right_lid_pts = [(length, height), (length, total_h)]
+    top_pts = [(length, total_h), (0.0, total_h)]
+    left_lid_pts = [(0.0, total_h), (0.0, height)]
+    left_wall_pts = joints.finger_edge_points(
+        (0.0, height), (0.0, 0.0), thickness=thickness, finger_width=finger_width,
+        start_with_tab=True, tabs_outward=False,
+    )
+
+    points: list[tuple[float, float]] = []
+    for seg in (bottom_pts, right_wall_pts, right_lid_pts, top_pts, left_lid_pts, left_wall_pts):
+        points.extend(seg[:-1])
+    poly = Polygon(points)
+    if not poly.is_valid:
+        raise ValueError("back+lid panel produced an invalid polygon -- check finger_width/hinge_band vs panel size")
+
+    local_slits = living_hinge.hinge_slits(
+        width=length,
+        height=hinge_band,
+        axis="x",
+        slit_length=hinge_slit_length,
+        slit_gap=hinge_slit_gap,
+        row_pitch=hinge_row_pitch,
+        margin=min(0.05, hinge_band / 4.0),
+    )
+    slit_segments = [
+        ((s.p0[0], s.p0[1] + height), (s.p1[0], s.p1[1] + height)) for s in local_slits
+    ]
+    return poly, slit_segments
+
+
 def build(spec: BoxSpec) -> dict[str, svg_io.SVGDocument]:
     """Returns panel name -> SVGDocument, one sheet per panel, auto-sized and
     positioned to the panel's own bounds (real sheet nesting is a later milestone).
@@ -78,6 +153,9 @@ def build(spec: BoxSpec) -> dict[str, svg_io.SVGDocument]:
     t = spec.material_thickness
     fw = spec.finger_width or t
     k = spec.kerf
+
+    if spec.lid and spec.hinge_band <= 0:
+        raise ValueError("hinge_band must be positive when lid=True")
 
     T, F = _EdgeJoint(True), _EdgeJoint(False)
 
@@ -89,8 +167,19 @@ def build(spec: BoxSpec) -> dict[str, svg_io.SVGDocument]:
     # each pair complementary (see module docstring for the layout).
     front = _build_panel(spec.length, spec.height, {"bottom": F, "right": T, "left": F}, t, fw)
     right = _build_panel(spec.width, spec.height, {"bottom": F, "left": F, "right": T}, t, fw)
-    back = _build_panel(spec.length, spec.height, {"bottom": F, "right": F, "left": T}, t, fw)
     left = _build_panel(spec.width, spec.height, {"bottom": F, "right": F, "left": T}, t, fw)
+
+    hinge_slits_by_panel: dict[str, list[tuple[tuple[float, float], tuple[float, float]]]] = {}
+    if spec.lid:
+        back, back_slits = _build_back_lid_panel(
+            spec.length, spec.height, spec.hinge_band, spec.width, t, fw,
+            spec.hinge_slit_length or spec.hinge_band * 0.6,
+            spec.hinge_slit_gap,
+            spec.hinge_row_pitch,
+        )
+        hinge_slits_by_panel["back"] = back_slits
+    else:
+        back = _build_panel(spec.length, spec.height, {"bottom": F, "right": F, "left": T}, t, fw)
 
     panels = {"bottom": bottom, "front": front, "back": back, "left": left, "right": right}
     docs: dict[str, svg_io.SVGDocument] = {}
@@ -100,8 +189,11 @@ def build(spec: BoxSpec) -> dict[str, svg_io.SVGDocument]:
         minx, miny, maxx, maxy = compensated.bounds
         sheet_w = (maxx - minx) + margin * 2
         sheet_h = (maxy - miny) + margin * 2
-        shifted = translate(compensated, xoff=margin - minx, yoff=margin - miny)
+        xoff, yoff = margin - minx, margin - miny
+        shifted = translate(compensated, xoff=xoff, yoff=yoff)
         doc = svg_io.SVGDocument(sheet_w, sheet_h, unit=spec.unit)
         doc.add_cut(shifted)
+        for p0, p1 in hinge_slits_by_panel.get(name, []):
+            doc.add_cut_stroke([(p0[0] + xoff, p0[1] + yoff), (p1[0] + xoff, p1[1] + yoff)])
         docs[name] = doc
     return docs

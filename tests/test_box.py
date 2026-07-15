@@ -70,3 +70,78 @@ def test_panel_sheets_are_all_positive_size():
     for doc in docs.values():
         assert doc.width > 0
         assert doc.height > 0
+
+
+def test_lid_true_still_returns_five_panels():
+    docs = box.build(make_spec(lid=True))
+    assert set(docs.keys()) == {"bottom", "front", "back", "left", "right"}
+
+
+def test_lid_makes_the_back_panel_taller():
+    plain = box.build(make_spec(lid=False))["back"]
+    hinged = box.build(make_spec(lid=True))["back"]
+    assert hinged.height > plain.height
+
+
+def test_lid_only_affects_back_panel_bounds():
+    plain = box.build(make_spec(lid=False))
+    hinged = box.build(make_spec(lid=True))
+    for name in ("bottom", "front", "left", "right"):
+        assert plain[name].width == pytest.approx(hinged[name].width)
+        assert plain[name].height == pytest.approx(hinged[name].height)
+
+
+def test_lid_back_panel_contains_hinge_cut_strokes():
+    from lib import svg_io
+
+    doc = box.build(make_spec(lid=True))["back"]
+    s = doc.to_svg_string()
+    # 1 outline path + N hinge-slit stroke paths, all red (add_cut/add_cut_stroke)
+    assert s.count("<path") > 1
+    assert svg_io.ENGRAVE_COLOR not in s
+
+
+def test_lid_requires_positive_hinge_band():
+    with pytest.raises(ValueError):
+        box.build(make_spec(lid=True, hinge_band=0))
+
+
+def test_back_lid_panel_polygon_is_valid():
+    poly, slits = box._build_back_lid_panel(
+        length=6.0, height=3.0, hinge_band=0.4, lid_depth=4.0,
+        thickness=0.125, finger_width=0.125,
+        hinge_slit_length=0.24, hinge_slit_gap=0.05, hinge_row_pitch=0.1,
+    )
+    assert poly.is_valid
+    assert slits
+
+
+def test_back_lid_panel_slits_fall_within_the_hinge_band():
+    height = 3.0
+    hinge_band = 0.4
+    _, slits = box._build_back_lid_panel(
+        length=6.0, height=height, hinge_band=hinge_band, lid_depth=4.0,
+        thickness=0.125, finger_width=0.125,
+        hinge_slit_length=0.24, hinge_slit_gap=0.05, hinge_row_pitch=0.1,
+    )
+    for p0, p1 in slits:
+        for _, y in (p0, p1):
+            assert height - 1e-9 <= y <= height + hinge_band + 1e-9
+
+
+def test_back_lid_panel_bounds_include_wall_band_and_lid():
+    length, height, hinge_band, lid_depth = 6.0, 3.0, 0.4, 4.0
+    thickness = 0.125
+    poly, _ = box._build_back_lid_panel(
+        length=length, height=height, hinge_band=hinge_band, lid_depth=lid_depth,
+        thickness=thickness, finger_width=thickness,
+        hinge_slit_length=0.24, hinge_slit_gap=0.05, hinge_row_pitch=0.1,
+    )
+    minx, miny, maxx, maxy = poly.bounds
+    nominal_total_h = height + hinge_band + lid_depth
+    # the bottom edge's finger tabs protrude below y=0 by up to `thickness`
+    # (same behavior as test_tab_segments_extend_outward_past_nominal_bounds),
+    # so the bounding box is between the nominal total and nominal + thickness
+    assert nominal_total_h <= maxy - miny <= nominal_total_h + thickness
+    # likewise, the left/right wall-portion tabs can protrude outward in x
+    assert length <= maxx - minx <= length + 2 * thickness
