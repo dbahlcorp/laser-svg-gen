@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# PyInstaller build artifacts (keep the .spec, rebuild dist/build as needed)
+build/
+dist/
+
+# Generated design output
+output/
+
+# Local env
+.venv/
+venv/
+*.env
+
+# Editor/OS
+.DS_Store
+Thumbs.db

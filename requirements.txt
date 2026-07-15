@@ -1,0 +1,6 @@
+shapely
+cairosvg
+pydantic
+anthropic
+hershey-fonts
+pytest

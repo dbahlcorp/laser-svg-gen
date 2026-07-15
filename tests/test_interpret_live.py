@@ -1,0 +1,44 @@
+"""Live smoke tests against the real Claude API. Skipped unless ANTHROPIC_API_KEY
+(or another credential source the SDK resolves) is available -- run manually
+with `pytest tests/test_interpret_live.py -v` to validate real descriptions,
+per the project plan's "validate against a handful of real descriptions"
+milestone-3 step.
+"""
+import os
+
+import pytest
+
+from interpret.interpret import interpret
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("ANTHROPIC_API_KEY"),
+    reason="requires a live Claude API credential (ANTHROPIC_API_KEY)",
+)
+
+
+def test_gear_clock_description_dispatches_to_clock_template():
+    spec = interpret("11 inch gear clock, 5 layers, 1/4 inch acrylic")
+    assert spec.template == "clock"
+    assert spec.dimensions["diameter"] == pytest.approx(11.0, abs=0.5)
+    assert spec.material_thickness == pytest.approx(0.25, abs=0.05)
+    assert spec.layer_count == 5
+
+
+def test_box_description_dispatches_to_box_template():
+    spec = interpret("a jewelry box, 6x4x3 inches, 1/8 inch plywood")
+    assert spec.template == "box"
+    assert spec.dimensions["length"] == pytest.approx(6.0, abs=0.5)
+    assert spec.dimensions["width"] == pytest.approx(4.0, abs=0.5)
+    assert spec.dimensions["height"] == pytest.approx(3.0, abs=0.5)
+
+
+def test_gear_description_dispatches_to_gear_template():
+    spec = interpret("a 4 inch diameter gear with 16 teeth, 1/4 inch acrylic")
+    assert spec.template == "gear"
+    assert spec.dimensions["diameter"] == pytest.approx(4.0, abs=0.5)
+
+
+def test_unmatched_request_falls_back_to_custom():
+    spec = interpret("a wall-mounted hexagonal honeycomb shelf unit, 1/4 inch plywood")
+    assert spec.template == "custom"
+    assert spec.notes
