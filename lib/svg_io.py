@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from shapely.geometry import MultiPolygon
 from shapely.geometry.base import BaseGeometry
+from shapely.ops import unary_union
 
 CUT_COLOR = "#FF0000"
 ENGRAVE_COLOR = "#0000FF"
@@ -57,8 +58,22 @@ class SVGDocument:
         self.height = height
         self.unit = unit
         self._elements: list[str] = []
+        self._cut_geoms: list[BaseGeometry] = []
+
+    @property
+    def cut_geometry(self) -> BaseGeometry:
+        """The union of every shape passed to add_cut() (not add_cut_stroke
+        or engrave calls -- those are surface detail on a part, not its
+        footprint). Empty if this document has no cut geometry yet. Used by
+        lib.layout to re-nest a design's parts onto shared sheets.
+        """
+        if not self._cut_geoms:
+            return MultiPolygon()
+        return unary_union(self._cut_geoms)
 
     def add_cut(self, geom: BaseGeometry, stroke_width: float = HAIRLINE_WIDTH) -> None:
+        if not geom.is_empty:
+            self._cut_geoms.append(geom)
         self._add_path(geom, CUT_COLOR, stroke_width)
 
     def add_engrave(self, geom: BaseGeometry, stroke_width: float = HAIRLINE_WIDTH) -> None:

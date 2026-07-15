@@ -16,6 +16,21 @@ Claude API and dispatched onto one of four templates. The `bathymetry`
 template additionally needs `OPENTOPO_API_KEY` (free key at
 [opentopography.org](https://opentopography.org)) to fetch real elevation data.
 
+**Other CLI options:**
+
+```
+--nest WIDTHxHEIGHT          re-nest the design's parts onto shared sheets of
+                              this size (e.g. --nest 12x24) instead of one
+                              auto-sized sheet per part
+--material-cost-per-sqft N   estimate material cost from the sheet area
+                              actually generated (combine with --nest for a
+                              realistic "how many stock sheets" estimate)
+--batch FILE                 process one description per line from a text
+                              file, independently, past individual failures
+--kerf-test                  generate a kerf calibration test pattern and
+                              exit -- no description or API call needed
+```
+
 ## Architecture
 
 Two layers, kept separate on purpose:
@@ -23,9 +38,10 @@ Two layers, kept separate on purpose:
 - **`lib/`** — hand-written, tested primitives: geometry helpers, shape
   builders (circle, ring, radial arrays), kerf offsetting, finger/box joints,
   living hinges, Hershey-font text engraving, registration holes, real-world
-  elevation/bathymetry data fetching + contour extraction, and the SVG
-  document wrapper (red = cut, blue = engrave). All the geometry math lives
-  here, solved once.
+  elevation/bathymetry data fetching + contour extraction, shelf/grid sheet
+  nesting (`layout.py`), material-thickness presets/advisory notes
+  (`materials.py`), and the SVG document wrapper (red = cut, blue = engrave).
+  All the geometry math lives here, solved once.
 - **`interpret/`** — a Claude API call that reads a plain-language
   description and picks a template + fills in its parameters. It composes
   primitives via the templates below; it never derives raw geometry itself.
@@ -45,6 +61,11 @@ Templates, built on `lib/` only:
   discs into a stepped "wedding cake" model. Data comes from OpenTopography's
   global ~450m-resolution grid — meaningful detail for oceans and large lakes
   (the Great Lakes, for instance), not small ponds; see the module docstring.
+- **`templates/kerf_test.py`** — a kerf calibration pattern (a reference slot
+  plus a comb of numbered teeth spanning a range of assumed kerf values). Cut
+  it once on your actual laser/material; whichever tooth fits the slot
+  snugly tells you your real kerf. Reachable via `--kerf-test`, no
+  interpretation or API call needed.
 
 `preview/render.py` renders an SVG to PNG for a local look, best-effort — it
 needs a system `cairo` library that isn't always present; when it's missing,
@@ -67,7 +88,7 @@ APIs.
 
 ```
 pip install pyinstaller
-python -m PyInstaller --onefile --name laser-svg-gen --collect-all shapely --collect-all anthropic --collect-all pydantic --collect-all pydantic_core cli.py
+python -m PyInstaller --onefile --name laser-svg-gen --collect-all shapely --collect-all anthropic --collect-all pydantic --collect-all pydantic_core --collect-all skimage cli.py
 ```
 
 Produces `dist/laser-svg-gen.exe` — run it the same way as `cli.py`, with
@@ -78,8 +99,13 @@ in the environment.
 
 Milestones 1–5 from the original build plan are done (primitive library,
 templates, template-dispatch interpretation, CLI), plus living hinges, text
-engraving, clock numeral styles, a hinged box lid, and a bathymetric/
-topographic relief template — all reachable from plain-language descriptions.
+engraving, clock numeral styles, a hinged box lid, a bathymetric/topographic
+relief template, sheet nesting, a kerf calibration pattern, material-cost
+estimates, batch mode, and material-thickness advisory notes.
+
 Not yet built: the "custom" free-form composition path (Claude composing raw
 primitives for requests outside the templates above), which is explicitly a
-later-milestone/stretch item.
+later-milestone/stretch item; true irregular (shape-aware) sheet nesting
+(current nesting is v1-scope bounding-box shelf packing, per the original
+plan); and involute gear teeth (the gear template's teeth are decorative
+rectangular blocks, not a profile that meshes with a real gear).

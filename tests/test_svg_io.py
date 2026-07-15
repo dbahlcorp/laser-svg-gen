@@ -15,6 +15,34 @@ def test_svg_document_rejects_nonpositive_dimensions():
         svg_io.SVGDocument(10, -1)
 
 
+def test_cut_geometry_empty_when_nothing_added():
+    doc = svg_io.SVGDocument(5, 5)
+    assert doc.cut_geometry.is_empty
+
+
+def test_cut_geometry_tracks_add_cut_calls():
+    doc = svg_io.SVGDocument(5, 5)
+    doc.add_cut(shapes.circle(2, 2, 1))
+    assert not doc.cut_geometry.is_empty
+    assert doc.cut_geometry.area == pytest.approx(shapes.circle(2, 2, 1).area)
+
+
+def test_cut_geometry_unions_multiple_add_cut_calls():
+    doc = svg_io.SVGDocument(5, 5)
+    doc.add_cut(shapes.circle(1, 1, 0.5))
+    doc.add_cut(shapes.circle(3, 3, 0.5))
+    combined = doc.cut_geometry
+    assert combined.area == pytest.approx(shapes.circle(1, 1, 0.5).area + shapes.circle(3, 3, 0.5).area)
+
+
+def test_cut_geometry_ignores_engrave_and_stroke_calls():
+    doc = svg_io.SVGDocument(5, 5)
+    doc.add_engrave(shapes.circle(1, 1, 0.5))
+    doc.add_engrave_stroke([(0, 0), (1, 1)])
+    doc.add_cut_stroke([(0, 0), (1, 1)])
+    assert doc.cut_geometry.is_empty
+
+
 def test_to_svg_string_has_matching_units_and_viewbox():
     doc = svg_io.SVGDocument(11, 8.5, unit="in")
     s = doc.to_svg_string()
